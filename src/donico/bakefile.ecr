@@ -12,8 +12,8 @@ variable "BUILD_DATE" {
 <%= comments %>
 # <%= image.distro.upcase %> - <%= image.name %> <%= image.version %> #
 <%= comments %>
-<%- {false, true}.each do |push| %>
-target "<%= push ? image.push_target : image.build_target %>" {
+
+target "<%= image.build_target %>" {
   dockerfile = "<%= Hcl.literal(image.entry.dockerfile) %>"
   args = {
     <%- image.raw_build_args.each do |arg| -%>
@@ -43,17 +43,7 @@ target "<%= push ? image.push_target : image.build_target %>" {
   ]
   <%- end -%>
   platforms = <%= RubyList.render(image.entry.archs) %>
-  <%- if push -%>
-  output    = [{ type = "registry" }]
-  tags      = [
-  <%- image.prod_tags.each do |tag| -%>
-    "<%= tag %>",
-  <%- end -%>
-  ]
-  <%- else -%>
   output    = [{ type = "docker" }]
   tags      = ["<%= image.name %>/<%= image.version %>/<%= image.distro %>:${BUILD_DATE}"]
-  <%- end -%>
 }
-<%- end -%>
 <%- end -%>

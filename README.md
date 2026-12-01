@@ -36,8 +36,9 @@ What it does for a repository of images:
 
 - **Generates** `docker-bake.hcl` and a GitLab CI job matrix from the
   `donico.yml`, so the committed files never drift from it.
-- **Builds and pushes** one matrix row at a time with `docker buildx bake`,
-  after checking that every declared secret is available.
+- **Builds** one matrix row at a time with `docker buildx bake`, after
+  checking that every declared secret is available, and **pushes** the very
+  image that was built and tested, never a second build.
 - **Tests** the built image with [Chef InSpec](https://docs.chef.io/inspec/),
   in a throwaway container that is always removed.
 - **Lints** the Dockerfiles with hadolint, **cleans** the local build tag and
@@ -160,8 +161,8 @@ Bakefile generated
       DOCKER_DISTRO: bookworm
 ```
 
-and `docker-bake.hcl` one build target and one push target per row. Targets
-are named `<distro>-<version with dots as dashes>-build|push`:
+and `docker-bake.hcl` one build target per row, named
+`<distro>-<version with dots as dashes>-build`:
 
 <!-- docker-bake.hcl -->
 ```hcl
@@ -191,22 +192,6 @@ target "bookworm-1-0-build" {
   output    = [{ type = "docker" }]
   tags      = ["myapp/1.0/bookworm:${BUILD_DATE}"]
 }
-
-target "bookworm-1-0-push" {
-  dockerfile = "Dockerfile"
-  args = {
-    APP_USER = "app"
-    BUILD_DATE = "${BUILD_DATE}"
-    DISTRO_NAME = "bookworm"
-    MYAPP_VERSION = "1.0"
-  }
-  platforms = ["linux/amd64", "linux/arm64"]
-  output    = [{ type = "registry" }]
-  tags      = [
-    "registry.example.com/base/myapp:1.0-bookworm",
-    "registry.example.com/base/myapp:latest",
-  ]
-}
 ```
 
 Both files start with a "generated file" warning and are meant to be committed.
@@ -215,12 +200,19 @@ Then:
 ```sh
 donico bookworm:1.0:build     # docker buildx bake bookworm-1-0-build
 donico bookworm:1.0:test      # InSpec against the image just built
-donico bookworm:1.0:push      # docker buildx bake bookworm-1-0-push
+donico bookworm:1.0:push      # docker tag, then docker push, of that same image
 ```
 
 The image built locally is tagged `<name>/<version>/<distro>:<timestamp>`
 (here `myapp/1.0/bookworm:20261117093000`); the pushed tags are
 `<registry>/<name>:<tag>` for each entry of `tags`.
+
+`push` builds nothing: it publishes the image `build` loaded into the daemon
+and `test` checked, so the three tasks must reach the same daemon. A push
+that built again would publish another image whenever the base image moved in
+between, one no test ever saw. A multi-platform image is only kept whole by
+a daemon that uses the containerd image store, which `build` already needs to
+load it.
 
 ## Tasks
 
@@ -235,7 +227,7 @@ The image built locally is tagged `<name>/<version>/<distro>:<timestamp>`
 | `lint-dockerfile` | Runs hadolint, in the linter image, on every distinct Dockerfile of the matrix. Prints what hadolint printed (stdout and stderr, in the order written) and exits 1 if any run failed; prints `Dockerfile is OK!` and exits 0 otherwise. Every Dockerfile is linted even after a failure. |
 | `<distro>:<version>:build` | Checks the secrets, then replaces itself with `docker buildx bake <distro>-<version>-build`. `BUILD_DATE` is added to the inherited environment, where the bakefile reads it; the other build args are written in the bakefile and are not exported. |
 | `<distro>:<version>:test` | Runs the InSpec harness on the build tag, with the row's [inputs](#inspec-inputs). With `test_variants`, once per variant. |
-| `<distro>:<version>:push` | Checks the secrets, then replaces itself with `docker buildx bake <distro>-<version>-push`. |
+| `<distro>:<version>:push` | Runs `docker tag <build tag> <tag>` for each pushed tag, then `docker push <tag>` for each, and stops at the first that fails, with its status. The pushed tags are removed from the daemon afterwards, pushed or not, interrupted or not. Nothing is built, and the build secrets are not needed. |
 | `<distro>:<version>:clean` | Runs `docker rmi <build tag>`. On failure, prints what docker said and exits 1. |
 | `<distro>:<version>:login` | Replaces itself with `docker run -it --rm <build tag> /bin/bash`, plus one `-e NAME` per `login_env` entry. |
 | `inspec <mode> <image> [inputs...]` | The InSpec harness called directly (see [donico inspec](#donico-inspec)). |
@@ -254,8 +246,11 @@ Every external command is logged before it runs (`exec: docker buildx bake ...`,
 never the environment. Setting `DONICO_QUIET` (to any value, even empty) turns
 the logging off.
 
-`build` and `push` replace the donico process with `docker`: its exit status is
-donico's, and Ctrl-C reaches docker directly.
+`build` replaces the donico process with `docker`: its exit status is
+donico's, and Ctrl-C reaches docker directly. `push` runs several docker
+commands and stays in charge: on Ctrl-C or SIGTERM it passes the signal on to
+the running one, removes the pushed tags from the daemon, and exits with 128
+plus the signal number.
 
 ## Configuration: `donico.yml`
 
@@ -513,7 +508,7 @@ They become `secret` entries of the bake targets: `type = "env"` with the `id`
 for `secret_envs` (the secret is the environment variable of that name), and
 `type = "file"` with `id` and `src` for `secret_files`.
 
-Before `build` and `push` start docker, donico checks that every declared secret
+Before `build` starts docker, donico checks that every declared secret
 is available, and fails with every problem at once, one per line:
 
 ```
@@ -878,15 +873,14 @@ start (with `CI_COMMIT_TIMESTAMP=2026-11-17T09:30:00+01:00`):
       "registry.example.com/base/myapp:1.0-bookworm",
       "registry.example.com/base/myapp:latest"
     ],
-    "build_target": "bookworm-1-0-build",
-    "push_target": "bookworm-1-0-push"
+    "build_target": "bookworm-1-0-build"
   }
 ]
 ```
 
 `build_args` holds the declared and injected args, sorted; `build_tag` and
 `prod_tags` are the values described in [Derived values](#derived-values);
-`build_target` and `push_target` are the bake targets.
+`build_target` is the bake target.
 
 With `image_builder: debuerreotype` the rows have other fields: see
 [Generated file and `matrix`](#generated-file-and-matrix).
@@ -974,7 +968,7 @@ runner must provide.
 
 `.env` can set all five. Variables named by `secret_envs` and `login_env` are read
 from the environment of the docker call, and `BUILD_DATE` is written to it by
-`build` and `push`: none of them is put on a command line.
+`build`: none of them is put on a command line.
 
 ## Errors and exit codes
 
@@ -989,7 +983,9 @@ docker-bake.hcl: <reason>`). Every failure donico foresees ends this way, with
 no stack trace; a Crystal backtrace can only come from a bug in donico, which
 is worth reporting.
 Otherwise the exit status is that of the command donico ran: docker's for
-`build`, `push` and `login` (donico is replaced by it), 1 for `clean` and
+`build` and `login` (donico is replaced by it), that of the first `docker tag`
+or `docker push` that failed for `push` (128 + the signal number when it was
+interrupted), 1 for `clean` and
 `lint-dockerfile` when docker failed, and the status of the
 [harness](#exit-status-of-test) for `test`. With `image_builder: debuerreotype`:
 the status of the first `docker run` that failed for `build` (128 + the signal

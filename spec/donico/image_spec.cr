@@ -177,7 +177,6 @@ describe Donico::Image do
     it "replaces the dots of the version by dashes" do
       image = image_from
       image.build_target.should eq "trixie-1-2-3-build"
-      image.push_target.should eq "trixie-1-2-3-push"
       image.task_prefix.should eq "trixie:1.2.3"
     end
 

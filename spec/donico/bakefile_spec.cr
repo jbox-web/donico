@@ -24,11 +24,11 @@ describe Donico::Bakefile do
     # Build arg values go inside quoted HCL strings: an unescaped quote or
     # backslash yields a file that only fails at the next build.
     it "escapes double quotes in a build arg" do
-      bakefile_of("escaping.yml").scan(%(MOTD = "say \\"hi\\"")).size.should eq 2
+      bakefile_of("escaping.yml").scan(%(MOTD = "say \\"hi\\"")).size.should eq 1
     end
 
     it "escapes backslashes in a build arg" do
-      bakefile_of("escaping.yml").scan(%(WINPATH = "C:\\\\tmp")).size.should eq 2
+      bakefile_of("escaping.yml").scan(%(WINPATH = "C:\\\\tmp")).size.should eq 1
     end
 
     it "writes the platforms as a Ruby list of strings" do
@@ -64,7 +64,7 @@ describe Donico::Bakefile do
 
     # A build arg is a value, never an HCL template: `${NAME}` in it used to
     # make bake look for a variable of that name.
-    it "writes ${ and %{ of a build arg literally, in both targets" do
+    it "writes ${ and %{ of a build arg literally" do
       yaml = <<-YAML
         registry: r
         image_name: foo
@@ -75,11 +75,11 @@ describe Donico::Bakefile do
         YAML
       with_project(yaml) do |env|
         out = Donico::Bakefile.render(Donico::Image.all(Donico::Config.load(env)))
-        out.scan(%q(    GREETING = "hello $${HOME} 100%%{x}")).size.should eq 2
+        out.scan(%q(    GREETING = "hello $${HOME} 100%%{x}")).size.should eq 1
       end
     end
 
-    it "escapes the dockerfile path, in both targets" do
+    it "escapes the dockerfile path" do
       yaml = <<-YAML
         registry: r
         image_name: foo
@@ -90,7 +90,7 @@ describe Donico::Bakefile do
         YAML
       with_project(yaml) do |env|
         out = Donico::Bakefile.render(Donico::Image.all(Donico::Config.load(env)))
-        out.scan(%q(  dockerfile = "dir/a\"b $${x}")).size.should eq 2
+        out.scan(%q(  dockerfile = "dir/a\"b $${x}")).size.should eq 1
       end
     end
 

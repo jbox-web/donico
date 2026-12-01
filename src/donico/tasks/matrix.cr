@@ -45,7 +45,6 @@ module Donico
           builder.field "build_tag", image.build_tag
           builder.field "prod_tags", image.prod_tags
           builder.field "build_target", image.build_target
-          builder.field "push_target", image.push_target
         end
       end
 

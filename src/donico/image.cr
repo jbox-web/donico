@@ -43,7 +43,7 @@ module Donico
       (entry.build_args + injected_args).sort!
     end
 
-    # What `build` and `push` add to the environment of `docker buildx bake`:
+    # What `build` adds to the environment of `docker buildx bake`:
     # BUILD_DATE, the one value the bakefile declares as a variable and reads
     # from there. Every other arg is written in the bakefile itself. The gem
     # exported them all, which let an arg named PATH, DOCKER_HOST or
@@ -67,11 +67,7 @@ module Donico
       "#{Image.target_stem(distro, version)}-build"
     end
 
-    def push_target : String
-      "#{Image.target_stem(distro, version)}-push"
-    end
-
-    # What the two targets of a row share. A bake target only holds letters,
+    # The stem of the target of a row. A bake target only holds letters,
     # digits, `_` and `-`, so the dots of the version become dashes; Config
     # refuses two rows that end up with the same stem.
     def self.target_stem(distro : String, version : String) : String

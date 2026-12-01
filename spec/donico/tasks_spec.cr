@@ -181,29 +181,182 @@ describe Donico::Tasks::Build do
   end
 end
 
+# Two registry tags, so the order of the calls shows: every tag is set before
+# anything is pushed.
+private YAML_TWO_TAGS = <<-YAML
+  registry: registry.example.net/images/base
+  image_name: foo
+  matrix:
+    - version: "1.0.0"
+      distro: buster
+      tags: ["%<version>s-%<distro>s", "latest"]
+  YAML
+
+private BUILD_TAG  = "foo/1.0.0/buster:20260731"
+private TAG_FULL   = "registry.example.net/images/base/foo:1.0.0-buster"
+private TAG_LATEST = "registry.example.net/images/base/foo:latest"
+
+# A runner during whose first `docker push`, or during whose `docker rmi`, a
+# signal reaches donico.
+private class InterruptingRunner < RecordingRunner
+  property push : Donico::Tasks::Push?
+  property signal : Signal = Signal::INT
+  property? during_removal = false
+
+  def system(command : String, args : Array(String), env : Vars = Vars.new) : Int32
+    code = super
+    push.try(&.handle_signal(signal)) if args.first? == "push" && !during_removal?
+    code
+  end
+
+  def capture(command : String, args : Array(String), env : Vars = Vars.new) : {Int32, String}
+    result = super
+    push.try(&.handle_signal(signal)) if during_removal?
+    result
+  end
+end
+
+private def push_calls(runner : RecordingRunner) : Array({Symbol, String, Array(String)})
+  runner.calls.map { |call| {call.kind, call.command, call.args} }
+end
+
+# `push` publishes the image `build` loaded and `test` checked, under the
+# registry tags: building again at that point would publish another image
+# whenever the base image moved in between, one no test ever saw.
 describe Donico::Tasks::Push do
-  it "replaces the process with buildx bake on the push target" do
-    with_project(YAML_FULL, vars: TS.merge({"GITHUB_TOKEN" => "x"})) do |env|
+  it "tags the built image with every registry tag, pushes each, then removes the local registry tags" do
+    with_project(YAML_TWO_TAGS, vars: TS) do |env|
       runner = RecordingRunner.new
 
       Donico::Tasks::Push.new(image_for(env), env, runner).run.should eq 0
 
-      call = runner.calls.first
-      call.kind.should eq :exec
-      call.command.should eq "docker"
-      call.args.should eq ["buildx", "bake", "buster-1-0-0-push"]
-      call.env.should eq({"BUILD_DATE" => "20260731"})
+      push_calls(runner).should eq [
+        {:system, "docker", ["tag", BUILD_TAG, TAG_FULL]},
+        {:system, "docker", ["tag", BUILD_TAG, TAG_LATEST]},
+        {:system, "docker", ["push", TAG_FULL]},
+        {:system, "docker", ["push", TAG_LATEST]},
+        {:capture, "docker", ["rmi", TAG_FULL, TAG_LATEST]},
+      ]
     end
   end
 
-  it "applies the same secret check and calls nothing" do
+  it "stops at a tag that fails, with its status, and removes the tags already set" do
+    with_project(YAML_TWO_TAGS, vars: TS) do |env|
+      runner = RecordingRunner.new.script(0).script(3)
+
+      Donico::Tasks::Push.new(image_for(env), env, runner).run.should eq 3
+
+      push_calls(runner).should eq [
+        {:system, "docker", ["tag", BUILD_TAG, TAG_FULL]},
+        {:system, "docker", ["tag", BUILD_TAG, TAG_LATEST]},
+        {:capture, "docker", ["rmi", TAG_FULL]},
+      ]
+    end
+  end
+
+  it "calls nothing more when the first tag fails: the image was not built here" do
+    with_project(YAML_TWO_TAGS, vars: TS) do |env|
+      runner = RecordingRunner.new.script(1)
+
+      Donico::Tasks::Push.new(image_for(env), env, runner).run.should eq 1
+
+      push_calls(runner).should eq [{:system, "docker", ["tag", BUILD_TAG, TAG_FULL]}]
+    end
+  end
+
+  it "stops at a push that fails, with its status, and removes every local registry tag" do
+    with_project(YAML_TWO_TAGS, vars: TS) do |env|
+      runner = RecordingRunner.new.script(0).script(0).script(5)
+
+      Donico::Tasks::Push.new(image_for(env), env, runner).run.should eq 5
+
+      push_calls(runner).should eq [
+        {:system, "docker", ["tag", BUILD_TAG, TAG_FULL]},
+        {:system, "docker", ["tag", BUILD_TAG, TAG_LATEST]},
+        {:system, "docker", ["push", TAG_FULL]},
+        {:capture, "docker", ["rmi", TAG_FULL, TAG_LATEST]},
+      ]
+    end
+  end
+
+  it "keeps the status of the push whatever the removal of the local tags answers" do
+    with_project(YAML_TWO_TAGS, vars: TS) do |env|
+      runner = RecordingRunner.new.script(0).script(0).script(0).script(0).script(1, "Error")
+
+      Donico::Tasks::Push.new(image_for(env), env, runner).run.should eq 0
+      env.stdout.to_s.should_not contain "Error"
+    end
+  end
+
+  # A cancelled CI job signals donico alone: the running docker must end too,
+  # and the registry tags must not outlive the task.
+  [{Signal::INT, 130}, {Signal::TERM, 143}].each do |(signal, expected)|
+    it "exits #{expected} on #{signal}: forwards it to the running push, pushes nothing more, removes the local tags" do
+      with_project(YAML_TWO_TAGS, vars: TS) do |env|
+        runner = InterruptingRunner.new
+        push = Donico::Tasks::Push.new(image_for(env), env, runner)
+        runner.push = push
+        runner.signal = signal
+
+        push.run.should eq expected
+
+        push_calls(runner).should eq [
+          {:system, "docker", ["tag", BUILD_TAG, TAG_FULL]},
+          {:system, "docker", ["tag", BUILD_TAG, TAG_LATEST]},
+          {:system, "docker", ["push", TAG_FULL]},
+          {:forward, signal.to_s, [] of String},
+          {:capture, "docker", ["rmi", TAG_FULL, TAG_LATEST]},
+        ]
+      end
+    end
+  end
+
+  it "does not forward a signal received while the local tags are removed, and still exits 143" do
+    with_project(YAML_TWO_TAGS, vars: TS) do |env|
+      runner = InterruptingRunner.new
+      push = Donico::Tasks::Push.new(image_for(env), env, runner)
+      runner.push = push
+      runner.signal = Signal::TERM
+      runner.during_removal = true
+
+      push.run.should eq 143
+
+      push_calls(runner).map(&.[0]).should eq [:system, :system, :system, :system, :capture]
+    end
+  end
+
+  # An image name may hold slashes, so a pushed tag can be the build tag
+  # itself: removing it would remove the image `clean` is there to remove.
+  it "neither sets nor removes a pushed tag that is the build tag itself" do
+    yaml = <<-YAML
+      registry: v/d
+      image_name: v/d
+      matrix:
+        - version: v
+          distro: d
+          tags: ["%<timestamp>s"]
+      YAML
+    with_project(yaml, vars: TS) do |env|
+      runner = RecordingRunner.new
+
+      Donico::Tasks::Push.new(image_for(env), env, runner).run.should eq 0
+
+      push_calls(runner).should eq [{:system, "docker", ["push", "v/d/v/d:20260731"]}]
+    end
+  end
+
+  # Nothing is built any more: the build secrets are not needed to publish.
+  it "pushes without the build secrets" do
     with_project(YAML_FULL, vars: TS) do |env|
       runner = RecordingRunner.new
 
-      expect_raises(Donico::EnvironmentError, /GITHUB_TOKEN/) do
-        Donico::Tasks::Push.new(image_for(env), env, runner).run
-      end
-      runner.calls.should be_empty
+      Donico::Tasks::Push.new(image_for(env), env, runner).run.should eq 0
+
+      push_calls(runner).should eq [
+        {:system, "docker", ["tag", "foo-bar/1.0.0/buster:20260731", "registry.example.net/images/base/foo-bar:1.0.0-buster"]},
+        {:system, "docker", ["push", "registry.example.net/images/base/foo-bar:1.0.0-buster"]},
+        {:capture, "docker", ["rmi", "registry.example.net/images/base/foo-bar:1.0.0-buster"]},
+      ]
     end
   end
 end
@@ -290,10 +443,10 @@ describe "Donico::CLI matrix tasks" do
       run_with_recorder(env, ["buster:1.0.0:clean"], runner).code.should eq 0
       run_with_recorder(env, ["buster:1.0.0:login"], runner).code.should eq 0
 
-      # The whole command of each: `build` and `push` both start with
-      # "buildx", and only the target tells a push from a build.
       runner.calls.map(&.args.first(3)).should eq [
-        ["buildx", "bake", "buster-1-0-0-push"],
+        ["tag", "foo-bar/1.0.0/buster:20260731", "registry.example.net/images/base/foo-bar:1.0.0-buster"],
+        ["push", "registry.example.net/images/base/foo-bar:1.0.0-buster"],
+        ["rmi", "registry.example.net/images/base/foo-bar:1.0.0-buster"],
         ["rmi", "foo-bar/1.0.0/buster:20260731"],
         ["run", "-it", "--rm"],
       ]

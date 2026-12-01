@@ -296,8 +296,7 @@ describe "Donico::CLI runner" do
               "r.example/base/docker-in-docker:1.2.3-trixie",
               "r.example/base/docker-in-docker:latest-trixie"
             ],
-            "build_target": "trixie-1-2-3-build",
-            "push_target": "trixie-1-2-3-push"
+            "build_target": "trixie-1-2-3-build"
           }
         ]
         JSON

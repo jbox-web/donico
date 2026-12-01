@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking: `push` publishes the image that was built and tested, and the
+  bake push target is gone.** `<distro>:<version>:push` used to run
+  `docker buildx bake <distro>-<version>-push`, a second build: when the base
+  image had been published again between `build` and `push`, the image sent
+  to the registry was not the one `test` had checked. It now tags the image
+  `build` loaded into the daemon with each pushed tag, pushes each, and
+  removes those tags from the daemon. `build`, `test` and `push` must
+  therefore reach the same daemon, and a multi-platform image needs the
+  containerd image store, as `build` already did.
+- `push` no longer checks the build secrets: it builds nothing. It no longer
+  replaces the donico process either: on SIGINT or SIGTERM it passes the
+  signal on to the running docker, removes the pushed tags from the daemon
+  and exits with 128 plus the signal number.
+
+### Removed
+
+- **Breaking:** the `<distro>-<version>-push` target of the generated
+  `docker-bake.hcl`, and the `push_target` field of `donico matrix`. Run
+  `donico generate-files` to drop the target from a committed bakefile.
+
 ## [3.5.1] - 2026-11-22
 
 ### Changed

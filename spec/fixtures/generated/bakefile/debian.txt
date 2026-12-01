@@ -24,20 +24,6 @@ target "bookworm-latest-build" {
   tags      = ["bookworm/latest/bookworm:${BUILD_DATE}"]
 }
 
-target "bookworm-latest-push" {
-  dockerfile = "Dockerfile"
-  args = {
-    BOOKWORM_VERSION = "latest"
-    BUILD_DATE = "${BUILD_DATE}"
-    DISTRO_NAME = "bookworm"
-  }
-  platforms = ["linux/amd64", "linux/386", "linux/arm64"]
-  output    = [{ type = "registry" }]
-  tags      = [
-    "registry.example.net/debian/bookworm:latest",
-  ]
-}
-
 ##############################
 # BULLSEYE - bullseye latest #
 ##############################
@@ -52,20 +38,6 @@ target "bullseye-latest-build" {
   platforms = ["linux/amd64", "linux/386", "linux/arm64"]
   output    = [{ type = "docker" }]
   tags      = ["bullseye/latest/bullseye:${BUILD_DATE}"]
-}
-
-target "bullseye-latest-push" {
-  dockerfile = "Dockerfile"
-  args = {
-    BUILD_DATE = "${BUILD_DATE}"
-    BULLSEYE_VERSION = "latest"
-    DISTRO_NAME = "bullseye"
-  }
-  platforms = ["linux/amd64", "linux/386", "linux/arm64"]
-  output    = [{ type = "registry" }]
-  tags      = [
-    "registry.example.net/debian/bullseye:latest",
-  ]
 }
 
 ##########################
@@ -84,20 +56,6 @@ target "buster-latest-build" {
   tags      = ["buster/latest/buster:${BUILD_DATE}"]
 }
 
-target "buster-latest-push" {
-  dockerfile = "Dockerfile"
-  args = {
-    BUILD_DATE = "${BUILD_DATE}"
-    BUSTER_VERSION = "latest"
-    DISTRO_NAME = "buster"
-  }
-  platforms = ["linux/amd64", "linux/386", "linux/arm64"]
-  output    = [{ type = "registry" }]
-  tags      = [
-    "registry.example.net/debian/buster:latest",
-  ]
-}
-
 ############################
 # STRETCH - stretch latest #
 ############################
@@ -112,20 +70,6 @@ target "stretch-latest-build" {
   platforms = ["linux/amd64", "linux/386", "linux/arm64"]
   output    = [{ type = "docker" }]
   tags      = ["stretch/latest/stretch:${BUILD_DATE}"]
-}
-
-target "stretch-latest-push" {
-  dockerfile = "Dockerfile"
-  args = {
-    BUILD_DATE = "${BUILD_DATE}"
-    DISTRO_NAME = "stretch"
-    STRETCH_VERSION = "latest"
-  }
-  platforms = ["linux/amd64", "linux/386", "linux/arm64"]
-  output    = [{ type = "registry" }]
-  tags      = [
-    "registry.example.net/debian/stretch:latest",
-  ]
 }
 
 ##########################
@@ -144,20 +88,6 @@ target "jessie-latest-build" {
   tags      = ["jessie/latest/jessie:${BUILD_DATE}"]
 }
 
-target "jessie-latest-push" {
-  dockerfile = "Dockerfile"
-  args = {
-    BUILD_DATE = "${BUILD_DATE}"
-    DISTRO_NAME = "jessie"
-    JESSIE_VERSION = "latest"
-  }
-  platforms = ["linux/amd64", "linux/386"]
-  output    = [{ type = "registry" }]
-  tags      = [
-    "registry.example.net/debian/jessie:latest",
-  ]
-}
-
 ##########################
 # WHEEZY - wheezy latest #
 ##########################
@@ -172,20 +102,6 @@ target "wheezy-latest-build" {
   platforms = ["linux/amd64", "linux/386"]
   output    = [{ type = "docker" }]
   tags      = ["wheezy/latest/wheezy:${BUILD_DATE}"]
-}
-
-target "wheezy-latest-push" {
-  dockerfile = "Dockerfile"
-  args = {
-    BUILD_DATE = "${BUILD_DATE}"
-    DISTRO_NAME = "wheezy"
-    WHEEZY_VERSION = "latest"
-  }
-  platforms = ["linux/amd64", "linux/386"]
-  output    = [{ type = "registry" }]
-  tags      = [
-    "registry.example.net/debian/wheezy:latest",
-  ]
 }
 
 ############################
@@ -204,20 +120,6 @@ target "squeeze-latest-build" {
   tags      = ["squeeze/latest/squeeze:${BUILD_DATE}"]
 }
 
-target "squeeze-latest-push" {
-  dockerfile = "Dockerfile"
-  args = {
-    BUILD_DATE = "${BUILD_DATE}"
-    DISTRO_NAME = "squeeze"
-    SQUEEZE_VERSION = "latest"
-  }
-  platforms = ["linux/amd64", "linux/386"]
-  output    = [{ type = "registry" }]
-  tags      = [
-    "registry.example.net/debian/squeeze:latest",
-  ]
-}
-
 ########################
 # LENNY - lenny latest #
 ########################
@@ -232,18 +134,4 @@ target "lenny-latest-build" {
   platforms = ["linux/amd64", "linux/386"]
   output    = [{ type = "docker" }]
   tags      = ["lenny/latest/lenny:${BUILD_DATE}"]
-}
-
-target "lenny-latest-push" {
-  dockerfile = "Dockerfile"
-  args = {
-    BUILD_DATE = "${BUILD_DATE}"
-    DISTRO_NAME = "lenny"
-    LENNY_VERSION = "latest"
-  }
-  platforms = ["linux/amd64", "linux/386"]
-  output    = [{ type = "registry" }]
-  tags      = [
-    "registry.example.net/debian/lenny:latest",
-  ]
 }
